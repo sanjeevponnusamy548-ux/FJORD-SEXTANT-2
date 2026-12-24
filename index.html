@@ -118,7 +118,7 @@
   function levelIndex(){ return gameState.levelIndex; }
 
   class MovingShoal {
-    constructor(d){ Object.assign(this,d); this.base=this[d.axis]; this.phase=Math.random()*TAU; }
+    constructor(d){ Object.assign(this,d); this.base=this[d.axis]; this.phase=(this.x+this.y)*.013; }
     update(dt){
       this.phase += dt*this.speed;
       this[this.axis] = this.base + Math.sin(this.phase)*this.range;
@@ -136,6 +136,7 @@
 
   function loadLevel(index){
     gameState.levelIndex=index; level=LEVELS[index]; gameState.timer=level.time;
+    gameState.time=0;
     gameState.selectedRig=0; gameState.lockTimer=0; gameState.shipProgress=0; gameState.completeTimer=0;
     rigs=level.rigs.map((r,i)=>new SextantRig(r,i));
     shoals=level.shoals.map(s=>new MovingShoal(s)); icebergs=[]; particles=[];
@@ -240,6 +241,16 @@
     ctx.setLineDash([8,10]); ctx.lineDashOffset=-gameState.time*24;
     ctx.shadowColor=success?C.ice:C.amber;ctx.shadowBlur=success?12:5;
     ctx.beginPath();ctx.moveTo(points[0].x,points[0].y); for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);ctx.stroke();
+    if(success){
+      ctx.setLineDash([]);ctx.strokeStyle=C.amber;ctx.lineWidth=1.5;ctx.shadowBlur=5;
+      for(let j=1;j<points.length;j++){
+        const a=points[j-1],b=points[j],len=dist(a,b),ux=(b.x-a.x)/len,uy=(b.y-a.y)/len;
+        for(let d=(gameState.time*34)%66+24;d<len-12;d+=66){
+          const x=a.x+ux*d,y=a.y+uy*d;
+          ctx.beginPath();ctx.moveTo(x-ux*5-uy*4,y-uy*5+ux*4);ctx.lineTo(x,y);ctx.lineTo(x-ux*5+uy*4,y-uy*5-ux*4);ctx.stroke();
+        }
+      }
+    }
     ctx.restore();
   }
   function allAligned(){
@@ -333,7 +344,14 @@
   function drawChannel(){
     ctx.save();ctx.strokeStyle="#9ce8f51c";ctx.lineWidth=100;ctx.lineCap="round";ctx.lineJoin="round";
     if(levelIndex()===0){ctx.beginPath();level.channel.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();}
-    else {for(const ids of [[0,1],[4,5]]){ctx.beginPath();ctx.moveTo(level.prism.x,level.prism.y);ctx.lineTo(level.channel[ids[0]][0],level.channel[ids[0]][1]);ctx.lineTo(level.channel[ids[1]][0],level.channel[ids[1]][1]);ctx.stroke();}}
+    else {
+      ctx.beginPath();ctx.moveTo(level.emitter.x,level.emitter.y);ctx.lineTo(level.prism.x,level.prism.y);ctx.stroke();
+      for(const ids of [[0,1],[2,3]]){
+        ctx.beginPath();ctx.moveTo(level.prism.x,level.prism.y);
+        for(const i of ids)ctx.lineTo(rigs[i].x,rigs[i].y);
+        ctx.lineTo(level.targets[ids[0]===0?0:1].x,level.targets[ids[0]===0?0:1].y);ctx.stroke();
+      }
+    }
     ctx.restore();
   }
   function drawEmitter(p){
@@ -343,6 +361,8 @@
   }
   function drawPrism(p){
     ctx.save();ctx.translate(p.x,p.y);ctx.shadowColor=C.ice;ctx.shadowBlur=18;ctx.fillStyle="#9ce8f5aa";ctx.strokeStyle="#e4ffff";ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(-44,13);ctx.lineTo(-29,-16);ctx.lineTo(-8,-27);ctx.lineTo(22,-20);ctx.lineTo(43,5);ctx.lineTo(27,25);ctx.lineTo(-25,22);ctx.closePath();ctx.fillStyle="#74bfc9";ctx.fill();ctx.strokeStyle="#c8f5f7";ctx.stroke();
+    ctx.shadowColor=C.ice;ctx.shadowBlur=18;ctx.fillStyle="#9ce8f5aa";ctx.strokeStyle="#e4ffff";
     ctx.beginPath();ctx.moveTo(-20,17);ctx.lineTo(0,-23);ctx.lineTo(21,17);ctx.closePath();ctx.fill();ctx.stroke();ctx.shadowBlur=0;
     ctx.strokeStyle=C.amber;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(9,0);ctx.moveTo(0,-10);ctx.lineTo(0,12);ctx.stroke();
     ctx.fillStyle=C.white;ctx.font="700 10px system-ui";ctx.textAlign="center";ctx.fillText("SPLITTER",0,35);ctx.restore();
