@@ -41,11 +41,11 @@
       rigs: [{x:390,y:358,angle:5},{x:690,y:358,angle:-5}],
       targets: [{x:1050,y:358,label:"NORTH BEACON"}],
       shoals: [{x:850,y:435,axis:"y",range:26,speed:.42,r:20}],
-      gates: [], calvingAfter: 35, temperatureSpeed: .12,
+      gates: [{x:930,y:425,delay:0}], calvingAfter: 35, temperatureSpeed: .12,
       prompt: "DRAG A MIRROR OR USE ↑ / ↓ TO ALIGN THE BEAM"
     },
     {
-      name: "The Split Current", time: 112, emitter: {x:125,y:360}, prism:{x:365,y:360},
+      name: "The Split Current", time: 88, emitter: {x:125,y:360}, prism:{x:365,y:360},
       cliffs: [
         [[0,0],[1280,0],[1280,118],[1120,134],[970,118],[820,144],[690,120],[560,145],[430,121],[300,143],[170,121],[0,145]],
         [[0,720],[1280,720],[1280,585],[1110,568],[970,590],[820,566],[690,590],[555,567],[420,590],[280,566],[150,589],[0,570]]
@@ -66,7 +66,7 @@
   };
   let level = LEVELS[0], rigs = [], shoals = [], icebergs = [], particles = [];
   let pointer = {x:0,y:0,down:false,dragging:-1}, lastTime = 0, frameId = 0;
-  let grain = null;
+  let grain = null, audioContext = null;
 
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
   const rad = d => d * Math.PI / 180;
@@ -78,7 +78,7 @@
   class SextantRig {
     constructor(data, index) {
       this.x = data.x; this.y = data.y; this.baseX = data.x; this.baseY = data.y;
-      this.angle = data.angle; this.index = index; this.locked = false;
+      this.angle = rad(data.angle); this.index = index; this.locked = false;
       this.phase = index * 1.7; this.targetAngle = 0; this.aligned = false;
     }
     update(dt) {
@@ -161,10 +161,22 @@
     return normAngle((incoming+outgoing)/2);
   }
 
-  function startGame(){ loadLevel(0); gameState.phase="PLAYING"; }
+  function startGame(){ initAudio(); loadLevel(0); gameState.phase="PLAYING"; }
   function restartLevel(){ if(gameState.phase==="MENU"){startGame();return;} loadLevel(levelIndex()); gameState.phase="PLAYING"; }
   function nextLevel(){ loadLevel(Math.min(levelIndex()+1,LEVELS.length-1)); gameState.phase="PLAYING"; }
   function changePhase(phase){ gameState.phase=phase; }
+  function initAudio(){
+    const AudioCtor=window.AudioContext||window.webkitAudioContext;
+    if(AudioCtor&&!audioContext)audioContext=new AudioCtor();
+    if(audioContext&&audioContext.state==="suspended")audioContext.resume();
+  }
+  function playCrack(){
+    if(!audioContext)return;
+    const now=audioContext.currentTime, osc=audioContext.createOscillator(), gain=audioContext.createGain();
+    osc.type="triangle";osc.frequency.setValueAtTime(190,now);osc.frequency.exponentialRampToValueAtTime(54,now+.16);
+    gain.gain.setValueAtTime(.035,now);gain.gain.exponentialRampToValueAtTime(.001,now+.19);
+    osc.connect(gain);gain.connect(audioContext.destination);osc.start(now);osc.stop(now+.2);
+  }
 
   function reflectVector(v, angle){
     const tx=Math.cos(angle),ty=Math.sin(angle), dot=v.x*tx+v.y*ty;
@@ -256,6 +268,7 @@
       const exists=icebergs.some(i=>i.gate===g);
       if(t>level.calvingAfter && !exists){
         icebergs.push({x:g.x,y:g.y,r:4,gate:g,warning:1.6,vy:g.y<360?42:-42,life:1});
+        playCrack();
       }
     }
     icebergs.forEach(i=>{
@@ -372,7 +385,7 @@
     if(gameState.phase==="PLAYING" && gameState.lockTimer<1.2){
       ctx.fillStyle="#eaf7f4bb";ctx.font="500 12px system-ui";ctx.textAlign="center";ctx.fillText(level.prompt,W/2,672);ctx.textAlign="left";
     }
-    ctx.fillStyle="#b9d1d099";ctx.font="500 10px system-ui";ctx.fillText("A / D or ← / →  SELECT     W / S or ↑ / ↓  ADJUST     SPACE  LOCK",348,48);
+    ctx.fillStyle="#b9d1d099";ctx.font="500 10px system-ui";ctx.fillText("A / D or ← / →  SELECT     W / S, ↑ / ↓ or Q / E  ADJUST     SPACE  LOCK",348,48);
     ctx.restore();
   }
   function formatTime(s){const m=Math.floor(s/60),sec=Math.ceil(s%60);return String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0");}
@@ -399,6 +412,7 @@
   function hitRig(p){let best=-1,bestD=52;rigs.forEach((r,i)=>{const d=dist(p,r);if(d<bestD){bestD=d;best=i;}});return best;}
   function setRigAngle(index,p){
     const r=rigs[index]; if(!r)return;
+    if(r.locked)return;
     const raw=Math.atan2(p.y-r.y,p.x-r.x);
     const next=normAngle(raw);
     const target=r.targetAngle;
@@ -414,7 +428,7 @@
       if(gameState.phase==="MENU")startGame();else if(gameState.phase==="LEVEL_COMPLETE")nextLevel();else if(gameState.phase==="VICTORY")startGame();else restartLevel();
       return;
     }
-    const i=hitRig(p);if(i>=0){gameState.selectedRig=i;pointer.dragging=i;setRigAngle(i,p);}
+    const i=hitRig(p);if(i>=0){gameState.selectedRig=i;if(rigs[i].locked)rigs[i].locked=false;pointer.dragging=i;setRigAngle(i,p);}
   });
   canvas.addEventListener("pointermove",e=>{
     const p=canvasPoint(e);pointer.x=p.x;pointer.y=p.y;
@@ -438,6 +452,7 @@
   });
   function adjustRig(dir){
     const r=rigs[gameState.selectedRig];if(!r)return;
+    if(r.locked)return;
     r.angle=normAngle(r.angle+rad(dir*1.25));r.locked=false;
     r.aligned=Math.abs(deg(normAngle(r.angle-r.targetAngle)))<=2.5;
     if(r.aligned)r.angle=r.targetAngle;
